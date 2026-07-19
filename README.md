@@ -112,14 +112,16 @@ I can prepare everything up to the point where GitHub requires email verificatio
 
 ## Demo
 
-The repository includes a short product walkthrough under `docs/demo/demo.mov`.
+The repository includes a short product walkthrough under `docs/demo/demo.mp4`.
 
-<video src="docs/demo/demo.mov" controls width="100%">
-  Your browser does not support embedded video playback. Open `docs/demo/demo.mov` to view the demo.
+https://github.com/developer756/Reneta/raw/main/docs/demo/demo.mp4
+
+<video src="docs/demo/demo.mp4" controls width="100%">
+  Your browser does not support embedded video playback. Open `docs/demo/demo.mp4` to view the demo.
 </video>
 
 Direct demo file:
 
 ```text
-docs/demo/demo.mov
+docs/demo/demo.mp4
 ```
