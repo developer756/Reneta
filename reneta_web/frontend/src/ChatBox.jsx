@@ -25,6 +25,7 @@ export default function ChatBox({ selectedMcpServers = [] }) {
   const [input, setInput] = useState("");
   const [isStreaming, setIsStreaming] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
+  const [uploadStatus, setUploadStatus] = useState("");
   const [selectedFiles, setSelectedFiles] = useState([]);
   const [uploadedFiles, setUploadedFiles] = useState([]);
   const [activeAssistantIndex, setActiveAssistantIndex] = useState(null);
@@ -85,8 +86,13 @@ export default function ChatBox({ selectedMcpServers = [] }) {
 
       if (pendingFiles.length > 0) {
         setIsUploading(true);
+        setUploadStatus(`Uploading 1/${pendingFiles.length}...`);
         try {
-          const uploadRes = await uploadSessionFiles(sessionId, pendingFiles);
+          const uploadRes = await uploadSessionFiles(sessionId, pendingFiles, {
+            onProgress: ({ current, total, fileName }) => {
+              setUploadStatus(`Uploading ${current}/${total}: ${fileName}`);
+            },
+          });
           const uploadedNow = pendingFiles.map((f, idx) => ({
             ...(uploadRes?.files?.[idx] || {}),
             name: f.name,
@@ -99,9 +105,11 @@ export default function ChatBox({ selectedMcpServers = [] }) {
             ...prev,
             { role: "assistant", steps: [{ type: "error", content: String(err) }], done: true },
           ]);
+          setUploadStatus("");
           setIsUploading(false);
           return;
         }
+        setUploadStatus("");
         setIsUploading(false);
       }
 
@@ -389,7 +397,7 @@ export default function ChatBox({ selectedMcpServers = [] }) {
             onClick={isStreaming ? stopCurrentRun : sendMessage}
             disabled={!sessionId || isUploading || (!isStreaming && !input.trim())}
           >
-            {isStreaming ? "Stop" : (isUploading ? "Uploading..." : "Run")}
+            {isStreaming ? "Stop" : (isUploading ? (uploadStatus || "Uploading...") : "Run")}
           </button>
         </div>
       </div>

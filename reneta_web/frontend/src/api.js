@@ -57,7 +57,10 @@ async function apiFetch(path, init = {}) {
 
   for (const base of [...new Set(bases)]) {
     try {
-      const response = await fetch(`${base}${path}`, init);
+      const response = await fetch(`${base}${path}`, {
+        credentials: "include",
+        ...init,
+      });
       if (response.ok) {
         cachedBase = base;
         return response;
@@ -110,23 +113,60 @@ export async function updateSessionRuntimeConfig(sessionId, { llmProvider, model
   return res.json();
 }
 
-export async function uploadSessionFiles(sessionId, files) {
-  if (!Array.isArray(files) || files.length === 0) {
-    throw new Error("No files selected");
-  }
+async function uploadSessionBatch(sessionId, files) {
   const form = new FormData();
   for (const file of files) {
     form.append("files", file);
   }
-  const res = await apiFetch(`/session/${sessionId}/upload`, {
-    method: "POST",
-    body: form,
-  });
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(normalizeErrorText(text) || "Upload failed");
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), 10 * 60 * 1000);
+
+  try {
+    const res = await apiFetch(`/session/${sessionId}/upload`, {
+      method: "POST",
+      body: form,
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      const text = await res.text();
+      throw new Error(normalizeErrorText(text) || "Upload failed");
+    }
+    return res.json();
+  } catch (error) {
+    if (error?.name === "AbortError") {
+      throw new Error("Upload timed out after 10 minutes. Please retry this file or refresh the page and start a new session.");
+    }
+    throw error;
+  } finally {
+    window.clearTimeout(timeoutId);
   }
-  return res.json();
+}
+
+export async function uploadSessionFiles(sessionId, files, options = {}) {
+  if (!Array.isArray(files) || files.length === 0) {
+    throw new Error("No files selected");
+  }
+
+  const { onProgress } = options;
+  const uploaded = [];
+
+  for (let idx = 0; idx < files.length; idx += 1) {
+    const file = files[idx];
+    onProgress?.({
+      current: idx + 1,
+      total: files.length,
+      fileName: file.name,
+    });
+    const batchRes = await uploadSessionBatch(sessionId, [file]);
+    if (Array.isArray(batchRes?.files)) {
+      uploaded.push(...batchRes.files);
+    }
+  }
+
+  return {
+    files: uploaded,
+    uploaded_count: uploaded.length,
+  };
 }
 
 export async function uploadSessionFile(sessionId, file) {

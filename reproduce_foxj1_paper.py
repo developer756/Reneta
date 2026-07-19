@@ -11,7 +11,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 from urllib.request import urlretrieve
-
 from build_generated_mcp_graph import DEFAULT_HELP_ROOT, build_graph, load_server_catalog
 from reneta_runtime.agent import A1
 

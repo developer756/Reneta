@@ -515,6 +515,22 @@ class RenetaAgent:
         normalized = relative_path.replace("\\", "/").lower()
         if normalized.startswith("analysis/"):
             return True
+
+        direct_output_prefixes = (
+            "reneta_data/analysis_outputs/",
+            "reneta_data/results/",
+            "reneta_data/reports/",
+            "reneta_data/output/",
+            "reneta_data/outputs/",
+            "analysis_outputs/",
+            "results/",
+            "reports/",
+            "output/",
+            "outputs/",
+        )
+        if normalized.startswith(direct_output_prefixes):
+            return True
+
         if not normalized.startswith("reneta_data/data_lake/uploaded/"):
             return False
 

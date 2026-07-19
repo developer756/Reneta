@@ -110,22 +110,4 @@ If you want to publish Reneta to a new GitHub account:
 
 I can prepare everything up to the point where GitHub requires email verification or an interactive login.
 
-## Demo Asset
-
-A lightweight repository demo package can be stored under:
-
-```text
-docs/demo/
-```
-
-Use it for:
-
-- a short walkthrough video or GIF
-- release screenshots
-- a one-minute narration script
-
-## Operational Notes
-
-- Cloud Run local disk is not durable. Move uploads and generated artifacts to persistent storage before production use.
-- Do not commit `env.yaml`, API keys, secret-bearing logs, or user-uploaded biomedical data.
-- If MCP files change under `backend/data/mcp_generated`, rebuild and redeploy the backend image.
+## Demo 

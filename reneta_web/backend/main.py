@@ -134,7 +134,12 @@ app = FastAPI(lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # 开发阶段先放开所有来源
+    allow_origin_regex=(
+        r"https://reneta-frontend-[a-z0-9-]+\.run\.app|"
+        r"http://localhost:\d+|"
+        r"http://127\.0\.0\.1:\d+"
+    ),
+    allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
