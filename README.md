@@ -110,4 +110,16 @@ If you want to publish Reneta to a new GitHub account:
 
 I can prepare everything up to the point where GitHub requires email verification or an interactive login.
 
-## Demo 
+## Demo
+
+The repository includes a short product walkthrough under `docs/demo/demo.mov`.
+
+<video src="docs/demo/demo.mov" controls width="100%">
+  Your browser does not support embedded video playback. Open `docs/demo/demo.mov` to view the demo.
+</video>
+
+Direct demo file:
+
+```text
+docs/demo/demo.mov
+```
