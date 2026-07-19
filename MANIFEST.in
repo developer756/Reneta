@@ -1,0 +1,27 @@
+# MANIFEST.in
+
+# Include all python files from the reneta_runtime package
+recursive-include reneta_runtime *.py
+
+# Include the .pkl database files
+recursive-include reneta_runtime/tool/schema_db *.pkl
+
+# Include specific files from reneta_env, but not the local tool cache subdirectory
+recursive-include reneta_env *.py *.sh *.yml *.yaml *.txt *.md *.json *.R
+
+# Exclude specific directories that are not part of the package
+prune tutorials/data
+prune reneta_env/reneta_tools
+
+# Exclude build artifacts and caches
+global-exclude *.py[co]
+global-exclude __pycache__
+global-exclude .ruff_cache
+prune build
+prune dist
+prune *.egg-info
+
+# Include other necessary files
+include README.md
+include LICENSE
+include pyproject.toml

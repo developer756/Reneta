@@ -1,0 +1,15 @@
+# Auto-generated smoke-test MCP config
+
+mcp_servers:
+  bioconductor-cardspa:
+    enabled: true
+    command: ["/225040511/miniconda3/envs/reneta_e1/bin/python", "/225040511/project/Reneta/reneta_web/backend/data/mcp_generated/mcp_bioconductor-cardspa/app/bioconductor-cardspa_shim_server.py"]
+    description: "Smoke-test MCP server for bioconductor-cardspa"
+  bioconductor-catscradle:
+    enabled: true
+    command: ["/225040511/miniconda3/envs/reneta_e1/bin/python", "/225040511/project/Reneta/reneta_web/backend/data/mcp_generated/mcp_bioconductor-catscradle/app/bioconductor-catscradle_shim_server.py"]
+    description: "Smoke-test MCP server for bioconductor-catscradle"
+  jq:
+    enabled: true
+    command: ["/225040511/miniconda3/envs/reneta_e1/bin/python", "/225040511/project/Reneta/reneta_web/backend/data/mcp_generated/mcp_jq/app/jq_shim_server.py"]
+    description: "Smoke-test MCP server for jq"

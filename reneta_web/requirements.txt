@@ -1,0 +1,12 @@
+# Reneta Web (first-time setup)
+# Install from reneta_web root:
+#   pip install -r requirements.txt
+
+# Reuse backend dependency pins
+-r backend/requirements.txt
+
+# Web API runtime
+fastapi>=0.110.0
+uvicorn[standard]>=0.30.0
+pydantic>=2.7.0
+python-multipart>=0.0.9
