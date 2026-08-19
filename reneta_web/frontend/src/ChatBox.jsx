@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import {
-  createSession,
+  getSessionHistory,
   resolveApiUrl,
   stopSessionRun,
   streamChat,
@@ -17,8 +17,23 @@ const MODEL_OPTIONS = [
 
 const DEFAULT_MODEL_NAME = "deepseek-v4-flash";
 
-export default function ChatBox({ selectedMcpServers = [] }) {
-  const [sessionId, setSessionId] = useState(null);
+export default function ChatBox({
+  sessionId,
+  selectedMcpServers = [],
+  onTitleChange,
+  onStreamingChange,
+  onSessionStateChange,
+  workspaceTitle = "Reneta",
+  workspaceSubtitle = "Conversation + Structured Reasoning",
+  inputPlaceholder = "Enter a biomedical task, e.g.: Predict ADMET for CC(C)CC1=CC=C(C=C1)C(C)C(=O)O",
+  uploadsEnabled = true,
+  initialInput = "",
+  autoSubmitInitialInput = false,
+  embedded = false,
+  assistantMessageLabel = "Reneta Agent Results",
+  onFinalResult,
+  autoRunRequest,
+}) {
   const [modelName, setModelName] = useState(DEFAULT_MODEL_NAME);
   const [apiKey, setApiKey] = useState("");
   const [messages, setMessages] = useState([]);
@@ -29,26 +44,114 @@ export default function ChatBox({ selectedMcpServers = [] }) {
   const [selectedFiles, setSelectedFiles] = useState([]);
   const [uploadedFiles, setUploadedFiles] = useState([]);
   const [activeAssistantIndex, setActiveAssistantIndex] = useState(null);
+  const [isHistoryLoaded, setIsHistoryLoaded] = useState(false);
   const [sessionCopied, setSessionCopied] = useState(false);
+  const [tokenUsage, setTokenUsage] = useState({
+    input_tokens: 0,
+    output_tokens: 0,
+    total_tokens: 0,
+    estimated: true,
+  });
   const cancelRef = useRef(null);
+  const restoredRunRef = useRef(false);
+  const sessionStateChangeRef = useRef(onSessionStateChange);
   const fileInputRef = useRef(null);
   const folderInputRef = useRef(null);
   const conversationBottomRef = useRef(null);
   const reasoningBottomRef = useRef(null);
+  const processedAutoRunIdRef = useRef(null);
+  const submittedInitialInputSessionRef = useRef(null);
 
-  // Initialize the session once. Provider switching is handled per request by the backend.
+  useEffect(() => {
+    sessionStateChangeRef.current = onSessionStateChange;
+  }, [onSessionStateChange]);
+
+  useEffect(() => () => cancelRef.current?.(), []);
+
+  useEffect(() => {
+    onStreamingChange?.(isStreaming);
+  }, [isStreaming, onStreamingChange]);
+
+  const applySessionHistory = (history) => {
+    const nextMessages = Array.isArray(history.messages) ? history.messages : [];
+    const nextUsage = {
+      input_tokens: 0,
+      output_tokens: 0,
+      total_tokens: 0,
+      estimated: true,
+      ...(history.token_usage || {}),
+    };
+    setMessages(nextMessages);
+    setTokenUsage(nextUsage);
+    if (history.model_name && MODEL_OPTIONS.some((option) => option.value === history.model_name)) {
+      setModelName(history.model_name);
+    }
+    const latestAssistantIndex = nextMessages.map((message, index) => (
+      message.role === "assistant" ? index : null
+    )).filter((index) => index != null).pop();
+    setActiveAssistantIndex(latestAssistantIndex ?? null);
+    sessionStateChangeRef.current?.({
+      title: history.title || "New conversation",
+      isStreaming: Boolean(history.is_running),
+      tokenUsage: nextUsage,
+    });
+    // Replay persisted result events so embedded workspaces can rebuild structured panels after reload.
+    nextMessages.forEach((message) => {
+      if (message.role !== "assistant") return;
+      const resultSteps = (message.steps || [])
+        .filter((step) => step.type === "result" && step.content)
+        .map((step) => step.content);
+      const content = message.content || resultSteps.at(-1) || "";
+      if (content) onFinalResult?.({ content, artifacts: [], fromHistory: true });
+    });
+  };
+
   useEffect(() => {
     let isActive = true;
-    createSession().then((nextSessionId) => {
-      if (isActive) {
-        setSessionId(nextSessionId);
-      }
-    });
+    setIsHistoryLoaded(false);
+    getSessionHistory(sessionId)
+      .then((history) => {
+        if (!isActive) return;
+        restoredRunRef.current = Boolean(history.is_running);
+        applySessionHistory(history);
+        if (!history.messages?.length && initialInput.trim()) {
+          setInput((current) => current.trim() ? current : initialInput.trim());
+        }
+        setIsStreaming(Boolean(history.is_running));
+        setIsHistoryLoaded(true);
+      })
+      .catch((error) => {
+        console.warn("Failed to restore session history:", error);
+        if (isActive) setIsHistoryLoaded(true);
+      });
     return () => {
       isActive = false;
-      cancelRef.current?.();
     };
-  }, []);
+  }, [initialInput, sessionId]);
+
+  useEffect(() => {
+    if (!isStreaming || !restoredRunRef.current) return undefined;
+    let isActive = true;
+    const refreshHistory = async () => {
+      try {
+        const history = await getSessionHistory(sessionId);
+        if (!isActive) return;
+        applySessionHistory(history);
+        if (!history.is_running) {
+          restoredRunRef.current = false;
+          setIsStreaming(false);
+        }
+      } catch (error) {
+        console.warn("Failed to refresh a resumed session:", error);
+      }
+    };
+    refreshHistory();
+    const timerId = window.setInterval(refreshHistory, 2000);
+    return () => {
+      isActive = false;
+      window.clearInterval(timerId);
+    };
+  }, [isStreaming, sessionId]);
 
   // Auto-scroll to the latest message.
   useEffect(() => {
@@ -56,8 +159,9 @@ export default function ChatBox({ selectedMcpServers = [] }) {
     reasoningBottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
-  const sendMessage = async () => {
-    if (!input.trim() || isStreaming || !sessionId || isUploading) return;
+  const sendMessage = async (messageOverride = "") => {
+    const requestText = (messageOverride || input).trim();
+    if (!requestText || isStreaming || !sessionId || isUploading) return;
 
     const selectedModel = MODEL_OPTIONS.find((option) => option.value === modelName) || MODEL_OPTIONS[0];
 
@@ -75,7 +179,7 @@ export default function ChatBox({ selectedMcpServers = [] }) {
       return;
     }
 
-    let finalMessage = input;
+    let finalMessage = requestText;
     if (selectedFiles.length > 0) {
       const uploadedSignatures = new Set(
         uploadedFiles.map((f) => `${f.name}::${f.size}::${f.lastModified}`)
@@ -118,7 +222,7 @@ export default function ChatBox({ selectedMcpServers = [] }) {
         .join(", ")}]`;
     }
 
-    const userMsg = { role: "user", content: input };
+    const userMsg = { role: "user", content: requestText };
     const agentMsg = {
       role: "assistant",
       steps: [],   // Each step: { type, content, lang?, tool? }
@@ -131,13 +235,29 @@ export default function ChatBox({ selectedMcpServers = [] }) {
       return next;
     });
     setIsStreaming(true);
-    setInput("");
+    restoredRunRef.current = false;
+    onTitleChange?.(requestText.replace(/\s+/g, " ").slice(0, 56));
+    if (!messageOverride) setInput("");
 
     const cancel = streamChat(finalMessage, sessionId, (event) => {
       if (event.type === "heartbeat") return;
 
+      if (event.type === "usage") {
+        const nextUsage = {
+          input_tokens: 0,
+          output_tokens: 0,
+          total_tokens: 0,
+          estimated: true,
+          ...(event.usage || {}),
+        };
+        setTokenUsage(nextUsage);
+        sessionStateChangeRef.current?.({ tokenUsage: nextUsage, isStreaming: true });
+        return;
+      }
+
       if (event.type === "done") {
         setIsStreaming(false);
+        sessionStateChangeRef.current?.({ isStreaming: false });
         setMessages((prev) => {
           const msgs = [...prev];
           msgs[msgs.length - 1] = { ...msgs[msgs.length - 1], done: true };
@@ -146,8 +266,16 @@ export default function ChatBox({ selectedMcpServers = [] }) {
         return;
       }
 
+      if (event.type === "result") {
+        onFinalResult?.({
+          content: event.content || "",
+          artifacts: Array.isArray(event.artifacts) ? event.artifacts : [],
+        });
+      }
+
       if (event.type === "error") {
         setIsStreaming(false);
+        sessionStateChangeRef.current?.({ isStreaming: false });
         setMessages((prev) => {
           const msgs = [...prev];
           const last = msgs[msgs.length - 1];
@@ -178,6 +306,21 @@ export default function ChatBox({ selectedMcpServers = [] }) {
     cancelRef.current = cancel;
   };
 
+  useEffect(() => {
+    if (!autoRunRequest?.id || !autoRunRequest?.message || isStreaming || isUploading) return;
+    if (processedAutoRunIdRef.current === autoRunRequest.id) return;
+    processedAutoRunIdRef.current = autoRunRequest.id;
+    sendMessage(autoRunRequest.message);
+  }, [autoRunRequest, isStreaming, isUploading]);
+
+  useEffect(() => {
+    if (!autoSubmitInitialInput || !isHistoryLoaded || !sessionId || !initialInput.trim()) return;
+    if (isStreaming || isUploading || messages.length > 0) return;
+    if (submittedInitialInputSessionRef.current === sessionId) return;
+    submittedInitialInputSessionRef.current = sessionId;
+    sendMessage(initialInput);
+  }, [autoSubmitInitialInput, initialInput, isHistoryLoaded, isStreaming, isUploading, messages.length, sessionId]);
+
   const stopCurrentRun = async () => {
     if (sessionId) {
       try {
@@ -189,6 +332,7 @@ export default function ChatBox({ selectedMcpServers = [] }) {
     cancelRef.current?.();
     cancelRef.current = null;
     setIsStreaming(false);
+    sessionStateChangeRef.current?.({ isStreaming: false });
     setMessages((prev) => {
       if (prev.length === 0) return prev;
       const msgs = [...prev];
@@ -261,11 +405,11 @@ export default function ChatBox({ selectedMcpServers = [] }) {
         : null;
 
   return (
-    <div className="chat-workspace">
+    <div className={`chat-workspace ${embedded ? "agent-dialogue-workspace" : ""}`}>
       <div className="workspace-header">
         <div>
-          <div className="header-title">Reneta</div>
-          <div className="header-subtitle">Conversation + Structured Reasoning</div>
+          <div className="header-title">{workspaceTitle}</div>
+          <div className="header-subtitle">{workspaceSubtitle}</div>
         </div>
         <div className="session-badge-wrap">
           <span className="session-badge" title={sessionId || "Initializing"}>
@@ -276,18 +420,28 @@ export default function ChatBox({ selectedMcpServers = [] }) {
               {sessionCopied ? "Copied" : "Copy"}
             </button>
           )}
+          <span
+            className="token-usage-badge"
+            title={tokenUsage.estimated
+              ? "Estimated from the request and streamed output. Provider usage metadata was unavailable."
+              : "Reported by the model provider across this session."}
+          >
+            {`${tokenUsage.total_tokens || 0} ${tokenUsage.estimated ? "estimated tokens" : "tokens"}`}
+          </span>
         </div>
       </div>
 
-      <div className="workspace-body">
-        <section className="conversation-pane">
-          <div className="pane-title">Conversation</div>
+      <div className={`workspace-body ${embedded ? "agent-dialogue-body" : ""}`}>
+        <section className={`conversation-pane ${embedded ? "agent-dialogue-pane" : ""}`}>
+          {!embedded && <div className="pane-title">Conversation</div>}
           <div className="conversation-list">
             {messages.map((msg, i) => (
               <ConversationItem
                 key={i}
                 message={msg}
-                isActive={i === activeAssistantIndex}
+                isActive={!embedded && i === activeAssistantIndex}
+                selectable={!embedded}
+                assistantMessageLabel={assistantMessageLabel}
                 onSelect={() => msg.role === "assistant" && setActiveAssistantIndex(i)}
               />
             ))}
@@ -300,19 +454,21 @@ export default function ChatBox({ selectedMcpServers = [] }) {
           </div>
         </section>
 
-        <section className="reasoning-pane">
-          <div className="pane-title">Reasoning</div>
-          <div className="reasoning-list">
-            {currentAssistant ? (
-              <ReasoningPanel steps={currentAssistant.steps} done={currentAssistant.done} />
-            ) : (
-              <div className="empty-hint">
-                Run a request to see the agent reasoning breakdown.
-              </div>
-            )}
-            <div ref={reasoningBottomRef} />
-          </div>
-        </section>
+        {!embedded && (
+          <section className="reasoning-pane">
+            <div className="pane-title">Reasoning</div>
+            <div className="reasoning-list">
+              {currentAssistant ? (
+                <ReasoningPanel steps={currentAssistant.steps} done={currentAssistant.done} />
+              ) : (
+                <div className="empty-hint">
+                  Run a request to see the agent reasoning breakdown.
+                </div>
+              )}
+              <div ref={reasoningBottomRef} />
+            </div>
+          </section>
+        )}
       </div>
 
       <div className="input-dock">
@@ -339,49 +495,53 @@ export default function ChatBox({ selectedMcpServers = [] }) {
             autoComplete="off"
             spellCheck="false"
           />
-          <input
-            ref={fileInputRef}
-            className="upload-hidden"
-            type="file"
-            multiple
-            onChange={onFileChange}
-            disabled={isStreaming || !sessionId || isUploading}
-          />
-          <input
-            ref={folderInputRef}
-            className="upload-hidden"
-            type="file"
-            multiple
-            webkitdirectory="true"
-            directory="true"
-            onChange={onFolderChange}
-            disabled={isStreaming || !sessionId || isUploading}
-          />
-          <div className="upload-actions">
-            <button
-              type="button"
-              className="upload-btn"
-              onClick={() => fileInputRef.current?.click()}
-              disabled={isStreaming || !sessionId || isUploading}
-            >
-              📄 Upload Files
-            </button>
-            <button
-              type="button"
-              className="upload-btn"
-              onClick={() => folderInputRef.current?.click()}
-              disabled={isStreaming || !sessionId || isUploading}
-            >
-              📁 Upload Folder
-            </button>
-          </div>
+          {uploadsEnabled && (
+            <>
+              <input
+                ref={fileInputRef}
+                className="upload-hidden"
+                type="file"
+                multiple
+                onChange={onFileChange}
+                disabled={isStreaming || !sessionId || isUploading}
+              />
+              <input
+                ref={folderInputRef}
+                className="upload-hidden"
+                type="file"
+                multiple
+                webkitdirectory="true"
+                directory="true"
+                onChange={onFolderChange}
+                disabled={isStreaming || !sessionId || isUploading}
+              />
+              <div className="upload-actions">
+                <button
+                  type="button"
+                  className="upload-btn"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={isStreaming || !sessionId || isUploading}
+                >
+                  📄 Upload Files
+                </button>
+                <button
+                  type="button"
+                  className="upload-btn"
+                  onClick={() => folderInputRef.current?.click()}
+                  disabled={isStreaming || !sessionId || isUploading}
+                >
+                  📁 Upload Folder
+                </button>
+              </div>
+            </>
+          )}
           <span className="file-hint">
             {`Model: ${selectedModel.label} | API key: ${apiKey.trim() ? "custom" : "internal default"} | MCP: ${selectedMcpServers.length} selected | `}
-            {selectedFiles.length > 0
+            {uploadsEnabled && selectedFiles.length > 0
               ? `Selected ${selectedFiles.length} file(s): ${selectedFiles
                   .map((f) => f.name)
                   .join(", ")}${uploadedFiles.length > 0 ? " (uploaded)" : ""}`
-              : "Optional: upload one or multiple files for this run"}
+              : uploadsEnabled ? "Optional: upload one or multiple files for this run" : "Research conversation and protocol planning"}
           </span>
         </div>
         <div className="composer-row">
@@ -389,7 +549,7 @@ export default function ChatBox({ selectedMcpServers = [] }) {
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Enter a biomedical task, e.g.: Predict ADMET for CC(C)CC1=CC=C(C=C1)C(C)C(=O)O"
+            placeholder={inputPlaceholder}
             disabled={isStreaming || !sessionId || isUploading}
             rows={5}
           />
@@ -405,7 +565,7 @@ export default function ChatBox({ selectedMcpServers = [] }) {
   );
 }
 
-function ConversationItem({ message, isActive, onSelect }) {
+function ConversationItem({ message, isActive, onSelect, selectable = true, assistantMessageLabel }) {
   if (message.role === "user") {
     return (
       <div className="conversation-item user-item">
@@ -416,14 +576,10 @@ function ConversationItem({ message, isActive, onSelect }) {
   }
 
   const finalStep = getAssistantFinalStep(message);
-  return (
-    <button
-      type="button"
-      className={`conversation-item assistant-item ${isActive ? "active-item" : ""}`}
-      onClick={onSelect}
-    >
+  const content = (
+    <>
       <div className="item-top">
-        <span className="item-label">Reneta Agent Results</span>
+        <span className="item-label">{assistantMessageLabel}</span>
       </div>
       <div className="item-content">
         <RenderedFinalResult
@@ -431,6 +587,20 @@ function ConversationItem({ message, isActive, onSelect }) {
           artifacts={Array.isArray(finalStep?.artifacts) ? finalStep.artifacts : []}
         />
       </div>
+    </>
+  );
+
+  if (!selectable) {
+    return <div className="conversation-item assistant-item">{content}</div>;
+  }
+
+  return (
+    <button
+      type="button"
+      className={`conversation-item assistant-item ${isActive ? "active-item" : ""}`}
+      onClick={onSelect}
+    >
+      {content}
     </button>
   );
 }
@@ -739,6 +909,7 @@ function renderInlineMarkdownSegments(text) {
 }
 
 function ReasoningPanel({ steps, done }) {
+  const [lightboxImage, setLightboxImage] = useState(null);
   const expandedSteps = normalizeReasoningSteps(steps);
   const displaySteps = buildReasoningDisplaySteps(expandedSteps);
   const readableSteps = displaySteps
@@ -759,6 +930,8 @@ function ReasoningPanel({ steps, done }) {
   if (!readableSteps.length && done) {
     return <div className="empty-hint">No structured process output was captured for this run.</div>;
   }
+
+  const openImage = (src, title) => setLightboxImage({ src, title });
 
   return (
     <div className="reasoning-shell">
@@ -783,6 +956,7 @@ function ReasoningPanel({ steps, done }) {
               step={step}
               index={idx + 1}
               isLive={!done && idx === readableSteps.length - 1}
+              onOpenImage={openImage}
             />
           </div>
         ))}
@@ -793,6 +967,7 @@ function ReasoningPanel({ steps, done }) {
       {done && hasNonProcessFinal && (
         <div className="running-hint">Final result is shown in the left conversation pane.</div>
       )}
+      {lightboxImage && <ImageLightbox image={lightboxImage} onClose={() => setLightboxImage(null)} />}
     </div>
   );
 }
@@ -816,7 +991,7 @@ function ExecutionStatusIndicator({ step }) {
   );
 }
 
-function ReasoningCard({ step, index, isLive }) {
+function ReasoningCard({ step, index, isLive, onOpenImage }) {
   const meta = getStepMeta(step, index);
   return (
     <div className={`reasoning-card ${getStepToneClass(step.type)}`}>
@@ -826,12 +1001,12 @@ function ReasoningCard({ step, index, isLive }) {
       </div>
       <div className="card-subtitle">{meta.subtitle}</div>
       <div className="card-icon">{meta.icon}</div>
-      <ReasoningContent step={step} isLive={isLive} />
+      <ReasoningContent step={step} isLive={isLive} onOpenImage={onOpenImage} />
     </div>
   );
 }
 
-function ReasoningContent({ step, isLive = false }) {
+function ReasoningContent({ step, isLive = false, onOpenImage }) {
   if (step.type === "visualization") {
     const imageSrc = step.image_data_url || (step.download_path ? resolveApiUrl(step.download_path) : "");
     const caption = String(step.readableContent || step.content || step.title || "Generated figure").trim();
@@ -839,14 +1014,14 @@ function ReasoningContent({ step, isLive = false }) {
     return (
       <div className="visualization-card">
         <div className="visualization-caption">{caption}</div>
-        <a
+        <button
+          type="button"
           className="visualization-link"
-          href={imageSrc}
-          target="_blank"
-          rel="noreferrer"
+          onClick={() => onOpenImage?.(imageSrc, step.title || "Generated visualization")}
+          title="Open image preview"
         >
           <img className="visualization-image" src={imageSrc} alt={step.title || "Generated visualization"} />
-        </a>
+        </button>
       </div>
     );
   }
@@ -926,7 +1101,7 @@ function ReasoningContent({ step, isLive = false }) {
           }
           return <pre key={idx} className="plain-block observation-block">{block.text}</pre>;
         })}
-        <ObservationVisualizationGroup items={step.attached_visualizations || []} />
+        <ObservationVisualizationGroup items={step.attached_visualizations || []} onOpenImage={onOpenImage} />
       </div>
     );
   }
@@ -934,7 +1109,7 @@ function ReasoningContent({ step, isLive = false }) {
   return <pre className="plain-block">{content}</pre>;
 }
 
-function ObservationVisualizationGroup({ items }) {
+function ObservationVisualizationGroup({ items, onOpenImage }) {
   if (!Array.isArray(items) || items.length === 0) return null;
   return (
     <div className="observation-visual-grid">
@@ -943,18 +1118,40 @@ function ObservationVisualizationGroup({ items }) {
         if (!href) return null;
         const caption = String(item.title || item.readableContent || item.content || "Generated figure").trim();
         return (
-          <a
+          <button
+            type="button"
             key={`${caption}-${idx}`}
             className="observation-visual-card"
-            href={href}
-            target="_blank"
-            rel="noreferrer"
+            onClick={() => onOpenImage?.(href, caption)}
+            title="Open image preview"
           >
             <img className="observation-visual-image" src={href} alt={caption} />
             <div className="observation-visual-caption">{caption}</div>
-          </a>
+          </button>
         );
       })}
+    </div>
+  );
+}
+
+function ImageLightbox({ image, onClose }) {
+  useEffect(() => {
+    const onKeyDown = (event) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
+  return (
+    <div className="image-lightbox" role="dialog" aria-modal="true" aria-label={image.title} onMouseDown={onClose}>
+      <div className="image-lightbox-content" onMouseDown={(event) => event.stopPropagation()}>
+        <button type="button" className="image-lightbox-close" onClick={onClose} aria-label="Close image preview" title="Close image preview">
+          x
+        </button>
+        <img className="image-lightbox-image" src={image.src} alt={image.title} />
+        <div className="image-lightbox-caption">{image.title}</div>
+      </div>
     </div>
   );
 }

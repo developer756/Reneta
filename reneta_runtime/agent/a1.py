@@ -2174,8 +2174,17 @@ Each library is listed with its description to help you understand its functiona
             self.log.append(out)
             final_state = s  # Store the latest state
 
-            # Yield the current step
-            yield {"output": out}
+            # Preserve provider usage metadata so callers can distinguish billing tokens from estimates.
+            usage = getattr(message, "usage_metadata", None)
+            if not usage:
+                response_metadata = getattr(message, "response_metadata", None) or {}
+                usage = response_metadata.get("token_usage") or response_metadata.get("usage")
+
+            yield {
+                "output": out,
+                "usage": usage if isinstance(usage, dict) else None,
+                "message_id": getattr(message, "id", None),
+            }
 
         # Store the conversation state for markdown generation
         self._conversation_state = final_state

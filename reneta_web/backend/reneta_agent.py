@@ -66,6 +66,20 @@ GENERIC_ANALYSIS_REQUIREMENTS = """Requirements:
 - End with a short structured summary covering the main comparisons, the directional result for each key target, and whether enrichment is supported, not supported, or failed.
 """
 
+PROTEIN_SEQUENCE_DESIGN_REQUIREMENTS = """You are the integrated Enzyme Engineering Agent in a Remote Lab workspace.
+Your role spans research-intent clarification, protein sequence design, experimental protocol planning, and evidence review.
+
+Requirements:
+- First identify missing requirements: reaction and substrate/product, target properties, starting scaffold or family, host and throughput constraints, and measurable success criteria.
+- Connect sequence-design decisions to the downstream DNA synthesis, expression, purification, and biochemical characterization plan.
+- Do not present a sequence invented solely by language-model reasoning as a validated or production-ready protein candidate.
+- Separate known evidence, hypotheses, and pending computational or experimental validation.
+- Build candidate-generation tasks around appropriate specialist tools such as homology search, multiple-sequence alignment, ProteinMPNN, RFdiffusion, ESM, AlphaFold or ESMFold, and Rosetta or FoldX. State which tool output is required for each claim.
+- Propose a diverse, traceable candidate set or mutagenesis library, not a single unsupported sequence. For each candidate, track source scaffold, intended changes, rationale, risks, scoring needed, and laboratory validation assay.
+- Before recommending wet-lab work, state the minimum computational checks and the expression, activity, stability, and selectivity assays that would validate it.
+- Be explicit when a requested external model or database adapter is not connected; provide the next task specification rather than fabricating its output.
+"""
+
 
 class RenetaAgent:
     """
@@ -76,12 +90,15 @@ class RenetaAgent:
     def __init__(
         self,
         session_id: str,
+        project_id: str,
         expected_data_lake_files: list[str] | None = None,
         llm_provider: str | None = None,
         model_name: str | None = None,
         api_key: str | None = None,
+        agent_profile: str = "general",
     ):
         self.session_id = session_id
+        self.project_id = project_id
         self.uploaded_files: list[str] = []
         self.selected_mcp_servers: list[str] = []
         self._cancel_requested = False
@@ -99,14 +116,16 @@ class RenetaAgent:
             )
             self.model_name = default_model_for_provider(self.llm_provider)
         self.api_key = (api_key or "").strip() or None
+        self.agent_profile = agent_profile if agent_profile == "protein-sequence-design" else "general"
 
         self.project_root = _resolve_engine_project_root()
 
         _ensure_engine_importable(self.project_root)
         from reneta_runtime.agent import A1
 
-        # One workspace per session to isolate run artifacts.
-        self.session_workspace = (Path("./data") / "reneta_sessions" / session_id).resolve()
+        # A project's raw_data is shared; every conversation gets an isolated workspace beside it.
+        data_root = (Path(__file__).resolve().parent / "data").resolve()
+        self.session_workspace = (data_root / "projects" / project_id / session_id).resolve()
         self.session_workspace.mkdir(parents=True, exist_ok=True)
 
         source, api_key, model_name, base_url = self._resolve_llm_backend()
@@ -126,7 +145,7 @@ class RenetaAgent:
         self._agent = A1(**a1_kwargs)
         self._safe_configure_agent()
 
-        self.report_dir = (Path("./data") / "reports" / session_id).resolve()
+        self.report_dir = self.session_workspace / "reports"
         self.report_dir.mkdir(parents=True, exist_ok=True)
         self.upload_data_lake_dir = (self.session_workspace / "reneta_data" / "data_lake" / "uploaded").resolve()
         self.upload_data_lake_dir.mkdir(parents=True, exist_ok=True)
@@ -210,6 +229,7 @@ class RenetaAgent:
         loaded_mcp_servers = self._ensure_selected_mcp_servers_loaded()
         mirrored_uploaded_files = self._sync_uploaded_files_into_agent()
         prompt = self._build_prompt_with_uploaded_files(message, loaded_mcp_servers)
+        seen_usage_message_ids: set[str] = set()
         if loaded_mcp_servers:
             server_names = ", ".join(server["display_name"] for server in loaded_mcp_servers)
             yield {
@@ -230,6 +250,11 @@ class RenetaAgent:
             if self.is_cancel_requested():
                 yield {"type": "error", "content": "Run cancelled by user."}
                 return
+            usage = self._normalize_provider_usage(step.get("usage"))
+            message_id = str(step.get("message_id") or "")
+            if usage and message_id not in seen_usage_message_ids:
+                seen_usage_message_ids.add(message_id)
+                yield {"type": "usage", "usage": usage, "usage_source": "provider"}
             output = str(step.get("output", "")).strip()
             if not output:
                 continue
@@ -262,6 +287,32 @@ class RenetaAgent:
             f"- Downloadable files: {len(artifacts)}",
         ]
         yield {"type": "result", "content": "\n".join(summary), "artifacts": artifacts}
+
+    @staticmethod
+    def _normalize_provider_usage(raw_usage: Any) -> dict[str, int] | None:
+        if not isinstance(raw_usage, dict):
+            return None
+
+        def read_int(*keys: str) -> int:
+            for key in keys:
+                value = raw_usage.get(key)
+                if value is not None:
+                    try:
+                        return max(0, int(value))
+                    except (TypeError, ValueError):
+                        continue
+            return 0
+
+        input_tokens = read_int("input_tokens", "prompt_tokens")
+        output_tokens = read_int("output_tokens", "completion_tokens")
+        total_tokens = read_int("total_tokens") or input_tokens + output_tokens
+        if total_tokens <= 0:
+            return None
+        return {
+            "input_tokens": input_tokens,
+            "output_tokens": output_tokens,
+            "total_tokens": total_tokens,
+        }
 
     def _ensure_selected_mcp_servers_loaded(self) -> list[dict[str, Any]]:
         current_signature = tuple(self.selected_mcp_servers)
@@ -305,18 +356,24 @@ class RenetaAgent:
             if mirrored_files:
                 absolute_paths.extend(mirrored_files)
             else:
+                data_root = (Path(__file__).resolve().parent / "data").resolve()
                 for relative_path in self.uploaded_files:
-                    absolute_paths.append(str((Path("./data") / relative_path).resolve()))
+                    absolute_paths.append(str((data_root / relative_path).resolve()))
             context.extend([
-                "User uploaded files for this session:",
+                "User uploaded files selected for this conversation:",
                 *[f"- {path}" for path in absolute_paths],
                 "",
                 "Please analyze user query with these files, plan tasks, execute analysis, and provide a final report.",
                 "",
             ])
 
+        requirements = (
+            PROTEIN_SEQUENCE_DESIGN_REQUIREMENTS
+            if self.agent_profile == "protein-sequence-design"
+            else GENERIC_ANALYSIS_REQUIREMENTS
+        )
         context.extend([
-            GENERIC_ANALYSIS_REQUIREMENTS.strip(),
+            requirements.strip(),
             "",
             "User query:",
             user_message,
@@ -330,7 +387,7 @@ class RenetaAgent:
 
         mirrored_paths: list[str] = []
         mirrored_data_entries: dict[str, str] = {}
-        data_root = Path("./data").resolve()
+        data_root = (Path(__file__).resolve().parent / "data").resolve()
 
         for relative_path in self.uploaded_files:
             source_path = (data_root / relative_path).resolve()

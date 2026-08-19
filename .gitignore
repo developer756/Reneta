@@ -185,6 +185,19 @@ venv.bak/
 .envrc
 uv.lock
 reneta_web/env.local.yaml
+
+# Reneta local runtime state and generated artifacts
+reneta_web/backend/data/logs/
+reneta_web/backend/data/uploads/
+reneta_web/backend/data/reports/
+reneta_web/backend/data/session_state/
+reneta_web/backend/data/reneta_sessions/
+reneta_web/backend/data/projects/
+reneta_web/backend/data/projects.json
+reneta_web/backend/data/proteinmpnn_validation/output/
+reneta_web/backend/.pybiomart.sqlite
+reneta_web/backend/vendor/**/.git/
+~$*
 reneta_web/frontend/node_modules/
 reneta_web/frontend/dist/
 

@@ -5,7 +5,12 @@ import {
   listMetabolomicsTools,
 } from "./api";
 
-export default function McpStudio({ selectedMcpServers = [], onSelectedMcpServersChange, onOpenChat }) {
+export default function McpStudio({
+  selectedMcpServers = [],
+  onSelectedMcpServersChange,
+  onOpenChat,
+  dispatchState = { status: "idle", message: "" },
+}) {
   const [servers, setServers] = useState([]);
   const [catalogServerCount, setCatalogServerCount] = useState(null);
   const [metabolomicsTools, setMetabolomicsTools] = useState([]);
@@ -189,6 +194,8 @@ export default function McpStudio({ selectedMcpServers = [], onSelectedMcpServer
     onSelectedMcpServersChange?.([]);
   };
 
+  const isDispatching = dispatchState.status === "saving";
+
   const onConverterFileChange = (e) => {
     setConverterManualFile(e.target.files?.[0] || null);
   };
@@ -224,7 +231,7 @@ export default function McpStudio({ selectedMcpServers = [], onSelectedMcpServer
         <div>
           <div className="header-title">Available Tool Studio</div>
           <div className="header-subtitle">
-            Browse available tools, filter the catalog by category, and generate new tools with the converter.
+            Select the MCP tools dispatched to every workspace in the current project, then browse or generate more tools.
           </div>
         </div>
         <div className="page-actions">
@@ -255,12 +262,12 @@ export default function McpStudio({ selectedMcpServers = [], onSelectedMcpServer
             <div className="summary-note">Only runnable tools are shown, with duplicate copy directories filtered out.</div>
           </div>
           <div className="studio-summary-card featured-summary">
-            <div className="summary-label">Selected For Chat</div>
+            <div className="summary-label">Selected For Project</div>
             <div className="summary-value">{selectedMcpServers.length}</div>
             <div className="summary-note">
               {selectedMcpServers.length > 0
-                ? "These MCP servers will be registered when you return to Chatbox, and Reneta will be prompted to prioritize them."
-                : "Select MCP servers from the catalog cards below for Reneta to use."}
+                ? "These MCP servers will be dispatched to Chatbox and Remote Lab agents in this project on their next run."
+                : "Select MCP servers here to dispatch them to this project's workspaces."}
             </div>
           </div>
         </div>
@@ -341,15 +348,15 @@ export default function McpStudio({ selectedMcpServers = [], onSelectedMcpServer
         <section className="studio-card selected-mcp-panel">
           <div className="catalog-toolbar selected-mcp-toolbar">
             <div>
-              <div className="section-title">Chatbox MCP Selection</div>
-              <div className="feature-caption">These selections will be sent to the backend and registered with Reneta on the next Chatbox run.</div>
+              <div className="section-title">Project MCP Dispatch</div>
+              <div className="feature-caption">Available Tool Studio is the single place that dispatches MCP servers to Chatbox and Remote Lab agents.</div>
             </div>
             <div className="page-actions">
-              <button type="button" className="secondary-btn" onClick={clearSelectedMcpServers} disabled={selectedMcpServers.length === 0}>
+              <button type="button" className="secondary-btn" onClick={clearSelectedMcpServers} disabled={selectedMcpServers.length === 0 || isDispatching}>
                 Clear Selection
               </button>
               <button type="button" className="primary-ghost-btn" onClick={onOpenChat}>
-                Use In Chatbox
+                Open Chatbox
               </button>
             </div>
           </div>
@@ -363,12 +370,17 @@ export default function McpStudio({ selectedMcpServers = [], onSelectedMcpServer
                   type="button"
                   className="selected-mcp-chip"
                   onClick={() => toggleMcpServer(server.id)}
-                  title="Remove from chat selection"
+                  title="Remove from project dispatch"
                 >
                   <span>{server.display_name}</span>
                   <span>{server.source_label}</span>
                 </button>
               ))}
+            </div>
+          )}
+          {dispatchState.message && (
+            <div className={`panel-notice ${dispatchState.status === "error" ? "panel-notice-error" : ""}`}>
+              {dispatchState.message}
             </div>
           )}
         </section>
@@ -464,9 +476,13 @@ export default function McpStudio({ selectedMcpServers = [], onSelectedMcpServer
                             type="button"
                             className={selectedMcpSet.has(server.id) ? "secondary-btn selected-action" : "primary-ghost-btn"}
                             onClick={() => toggleMcpServer(server.id)}
-                            disabled={server.status !== "ready" || !server.has_server_file}
+                            disabled={server.status !== "ready" || !server.has_server_file || isDispatching}
                           >
-                            {selectedMcpSet.has(server.id) ? "Selected For Chat" : "Use In Chat"}
+                            {isDispatching
+                              ? "Connecting..."
+                              : selectedMcpSet.has(server.id)
+                                ? "Connected To Project"
+                                : "Connect To Project"}
                           </button>
                         </div>
                         {server.alternate_sources?.length > 0 && (

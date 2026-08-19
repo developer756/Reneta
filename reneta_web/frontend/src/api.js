@@ -86,16 +86,119 @@ export function resolveApiUrl(path) {
   return `${base}${path}`;
 }
 
-export async function createSession(llmProvider = "deepseek") {
+export async function createSession(
+  llmProvider = "deepseek",
+  projectId = "default",
+  agentProfile = "general",
+  workspaceScope = "chatbox",
+) {
   const res = await apiFetch("/session/new", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ llm_provider: llmProvider }),
+    body: JSON.stringify({
+      llm_provider: llmProvider,
+      project_id: projectId,
+      agent_profile: agentProfile,
+      workspace_scope: workspaceScope,
+    }),
   });
   const data = await res.json();
   return data.session_id;
+}
+
+export async function listSessions(workspaceScope = "chatbox") {
+  const query = workspaceScope ? `?workspace_scope=${encodeURIComponent(workspaceScope)}` : "";
+  const res = await apiFetch(`/sessions${query}`);
+  return res.json();
+}
+
+export async function listProjects() {
+  const res = await apiFetch("/projects");
+  return res.json();
+}
+
+export async function createProject(name) {
+  const res = await apiFetch("/projects", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name }),
+  });
+  return res.json();
+}
+
+export async function updateProjectMcpDispatch(projectId, selectedMcpServers) {
+  const res = await apiFetch(`/projects/${projectId}/mcp-dispatch`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ selected_mcp_servers: selectedMcpServers || [] }),
+  });
+  return res.json();
+}
+
+export async function scoreEnzymeCandidates(sessionId, candidates) {
+  const res = await apiFetch("/enzyme-engineering/score-candidates", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ session_id: sessionId, candidates }),
+  });
+  return res.json();
+}
+
+export async function fetchEnzymeVector(sessionId, accession) {
+  const res = await apiFetch("/enzyme-engineering/fetch-vector", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ session_id: sessionId, accession }),
+  });
+  return res.json();
+}
+
+export async function deleteProject(projectId) {
+  const res = await apiFetch(`/projects/${projectId}`, { method: "DELETE" });
+  return res.json();
+}
+
+export async function listProjectFiles(projectId) {
+  const res = await apiFetch(`/projects/${projectId}/files`);
+  return res.json();
+}
+
+export async function uploadProjectFiles(projectId, files) {
+  if (!Array.isArray(files) || files.length === 0) {
+    throw new Error("No files selected");
+  }
+  const form = new FormData();
+  for (const file of files) {
+    form.append("files", file);
+  }
+  const res = await apiFetch(`/projects/${projectId}/upload`, {
+    method: "POST",
+    body: form,
+  });
+  return res.json();
+}
+
+export async function attachProjectFiles(sessionId, relativePaths) {
+  const res = await apiFetch(`/session/${sessionId}/project-files`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ relative_paths: relativePaths }),
+  });
+  return res.json();
+}
+
+export async function getSessionHistory(sessionId) {
+  const res = await apiFetch(`/session/${sessionId}/history`);
+  return res.json();
+}
+
+export async function deleteSession(sessionId) {
+  const res = await apiFetch(`/session/${sessionId}`, {
+    method: "DELETE",
+  });
+  return res.json();
 }
 
 export async function updateSessionRuntimeConfig(sessionId, { llmProvider, modelName, apiKey = "" }) {
