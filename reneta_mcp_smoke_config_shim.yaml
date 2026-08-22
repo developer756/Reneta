@@ -1,0 +1,25 @@
+# MCP smoke configuration for the servers included in this repository.
+# Run from the repository root with an environment that satisfies
+# reneta_web/backend/requirements.txt.
+
+mcp_servers:
+  esm2_sequence_scoring:
+    enabled: true
+    command: ["python", "reneta_web/backend/data/mcp_generated/mcp_esm2_sequence_scoring/app/esm2_sequence_scoring_server.py"]
+    description: "ESM-2 sequence plausibility scoring"
+  protein_resources:
+    enabled: true
+    command: ["python", "reneta_web/backend/data/mcp_generated/mcp_protein_resources/app/protein_resources_server.py"]
+    description: "UniProt, AlphaFold DB, and RCSB protein resources"
+  proteinmpnn_design:
+    enabled: true
+    command: ["python", "reneta_web/backend/data/mcp_generated/mcp_proteinmpnn_design/app/proteinmpnn_design_server.py"]
+    description: "ProteinMPNN sequence design"
+  scrna_analysis:
+    enabled: true
+    command: ["python", "reneta_web/backend/data/mcp_generated/mcp_scrna_analysis/app/scrna_analysis_server.py"]
+    description: "Single-cell RNA-seq inspection and QC"
+  virtual_lab_gateway:
+    enabled: true
+    command: ["python", "reneta_web/backend/data/mcp_generated/mcp_virtual_lab_gateway/app/virtual_lab_gateway_server.py"]
+    description: "Virtual laboratory gateway status"

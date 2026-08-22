@@ -1,0 +1,45 @@
+# Core runtime
+fastapi>=0.115.0
+uvicorn[standard]>=0.30.0
+python-multipart>=0.0.9
+requests>=2.31.0
+beautifulsoup4>=4.12.0
+lxml>=5.2.0
+python-dotenv>=1.0.0
+PyMuPDF>=1.24.0
+pyyaml>=6.0.0
+tqdm>=4.66.0
+networkx>=3.3.0
+
+# Analysis/runtime helpers
+numpy>=1.26.0
+pandas>=2.0.0
+scipy>=1.13.0
+statsmodels>=0.14.0
+scikit-learn>=1.5.0
+matplotlib>=3.8.0
+seaborn>=0.13.0
+nest-asyncio>=1.6.0
+gget>=0.29.0
+gseapy>=1.1.0
+pybiomart>=0.2.0
+biopython>=1.84
+fair-esm>=2.0.0
+gprofiler-official>=1.0.0
+scanpy>=1.10.0
+
+# LLM backends
+openai>=1.30.0
+anthropic>=0.34.0
+google-generativeai>=0.8.0
+langchain>=0.3.0,<0.4.0
+langchain-core>=0.3.0,<0.4.0
+langgraph==0.3.18
+langchain-openai>=0.2.0,<0.4.0
+langchain-anthropic>=0.3.0,<0.4.0
+langchain-community>=0.3.0,<0.4.0
+langchain-ollama>=0.2.0,<0.3.0
+langchain-text-splitters>=0.3.0,<0.4.0
+
+# MCP server/runtime helpers used by generated servers
+mcp>=1.0.0,<2.0.0

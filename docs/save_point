@@ -1,0 +1,15 @@
+Reneta archive snapshot:
+gs://strata-bio-os-development_cloudbuild/project-archives/reneta-project-20260719.tar.gz
+
+部署镜像版本
+Backend:  asia-east2-docker.pkg.dev/strata-bio-os-development/strata-bio-os-repo/reneta-backend:20260719-1
+Frontend: asia-east2-docker.pkg.dev/strata-bio-os-development/strata-bio-os-repo/reneta-frontend:20260719-1
+
+如果后面线上被改坏了，可以直接把 Cloud Run 重新部署回这两个镜像，而不用重新 build。
+gcloud run deploy reneta-backend \
+  --image asia-east2-docker.pkg.dev/strata-bio-os-development/strata-bio-os-repo/reneta-backend:20260719-1 \
+  --region us-central1
+
+gcloud run deploy reneta-frontend \
+  --image asia-east2-docker.pkg.dev/strata-bio-os-development/strata-bio-os-repo/reneta-frontend:20260719-1 \
+  --region us-central1

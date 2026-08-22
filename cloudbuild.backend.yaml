@@ -1,0 +1,13 @@
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args:
+      - build
+      - --no-cache
+      - -f
+      - reneta_web/backend/Dockerfile
+      - -t
+      - asia-east2-docker.pkg.dev/reneta-development/stratabio-repo/stratabio-backend:v17
+      - .
+
+images:
+  - asia-east2-docker.pkg.dev/reneta-development/stratabio-repo/stratabio-backend:v17

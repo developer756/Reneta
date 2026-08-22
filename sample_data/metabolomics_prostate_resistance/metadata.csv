@@ -1,0 +1,7 @@
+sample_id,group,cell_line,treatment,batch,replicate
+S1,sensitive,PC3,docetaxel,B1,1
+S2,sensitive,PC3,docetaxel,B1,2
+S3,sensitive,PC3,docetaxel,B1,3
+S4,resistant,PC3-R,docetaxel,B2,1
+S5,resistant,PC3-R,docetaxel,B2,2
+S6,resistant,PC3-R,docetaxel,B2,3

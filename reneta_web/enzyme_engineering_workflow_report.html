@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Reneta Remote Lab 酶工程 Workflow 报告</title>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", Arial, sans-serif; color: #243447; line-height: 1.65; margin: 42px 52px; font-size: 11pt; }
+  h1 { color: #173b63; font-size: 25pt; margin-bottom: 4px; }
+  h2 { color: #1f568a; border-bottom: 1px solid #b9cde2; padding-bottom: 5px; margin-top: 30px; }
+  h3 { color: #2a6a86; margin-top: 20px; }
+  p { margin: 7px 0; }
+  .subtitle { color: #60758d; font-size: 11pt; margin-top: 0; }
+  .callout { background: #edf5fc; border-left: 4px solid #3e79ad; padding: 10px 14px; margin: 13px 0; }
+  .warning { background: #fff7e6; border-left: 4px solid #d89614; padding: 10px 14px; margin: 13px 0; }
+  table { border-collapse: collapse; width: 100%; margin: 12px 0 17px; }
+  th { background: #e6f0fa; color: #214c75; font-weight: 700; }
+  th, td { border: 1px solid #b9cde2; padding: 6px 8px; vertical-align: top; }
+  code { font-family: Menlo, Consolas, monospace; color: #285d83; font-size: 9.5pt; }
+  .small { color: #60758d; font-size: 9.5pt; }
+  .page-break { page-break-before: always; }
+  ol, ul { margin-top: 5px; }
+  li { margin: 4px 0; }
+</style>
+</head>
+<body>
+<h1>Reneta Remote Lab：酶工程 Workflow 报告</h1>
+<p class="subtitle">整体 workflow 设计、当前实现方式与未来自动化湿实验扩展</p>
+<p class="small">版本：2026-08-18　|　适用模块：Remote Lab / Enzyme Engineering　|　文档状态：工作流设计与前端实现说明</p>
+
+<div class="callout"><b>当前边界：</b>系统目前可靠完成“设计意图 → 候选蛋白序列 → ESM-2 序列合理性排序 → Top 3 shortlist”。载体、DNA、完整质粒和湿实验设备已预留位置，但暂不阻塞 shortlist，也不把虚拟状态写成真实实验结果。</div>
+
+<h2>第一部分：整体 Workflow 设计</h2>
+<p>Remote Lab 把酶工程设计成一个可追踪、可编排、可逐步接入真实实验室的工作流。用户提出要解决的反应和性质，Enzyme Engineering Agent 将意图拆解为设计任务；序列设计和评分工具负责计算环节；后续阶段再把通过计算筛选的蛋白交给 DNA 构建、表达、纯化和表征设备。每一步都应保留输入、运行状态、输出 artifact、质量控制和来源信息。</p>
+
+<h3>1.1 从设计意图到实验反馈的全链路</h3>
+<table>
+  <tr><th>阶段</th><th>核心操作</th><th>主要输入</th><th>主要输出</th><th>当前状态</th></tr>
+  <tr><td>1. Design brief</td><td>定义目标反应、底物/产物和优化目标</td><td>用户描述、约束和评价标准</td><td>结构化项目 brief</td><td>已实现</td></tr>
+  <tr><td>2. Scaffold discovery</td><td>检索并确认起始蛋白</td><td>蛋白家族、UniProt/数据库 accession 或用户序列</td><td>带来源的全长 scaffold</td><td>已接入编排</td></tr>
+  <tr><td>3. Candidate generation</td><td>围绕 scaffold 生成有多样性的设计假设</td><td>scaffold、目标性质、设计约束</td><td>多条蛋白氨基酸序列及设计理由</td><td>已实现</td></tr>
+  <tr><td>4. Computational ranking</td><td>用专用蛋白模型进行序列合理性排序</td><td>候选序列集合</td><td>rank、score、状态和说明</td><td>ESM-2 已自动调用</td></tr>
+  <tr><td>5. Shortlist</td><td>形成实验优先级清单</td><td>排序结果、去重和筛选规则</td><td>Top 3 蛋白候选序列</td><td>当前计算终点</td></tr>
+  <tr><td>6. Gene design</td><td>密码子优化、信号肽、标签和合成片段设计</td><td>shortlist、宿主和表达策略</td><td>CDS DNA、合成质控报告</td><td>未来</td></tr>
+  <tr><td>7. Vector configuration</td><td>选择 backbone、启动子、抗性、标签和克隆位点</td><td>真实 backbone GenBank 与 CDS</td><td>载体配置和组装约束</td><td>部分接口已预留</td></tr>
+  <tr><td>8. Construct assembly</td><td>规划 Gibson、Golden Gate、LIC 等组装</td><td>backbone、插入片段、克隆方法</td><td>质粒组装计划和预期序列</td><td>未来</td></tr>
+  <tr><td>9. Construct verification</td><td>菌落 PCR、酶切和测序比对</td><td>组装样本、引物和预期序列</td><td>构建验证报告</td><td>未来</td></tr>
+  <tr><td>10. Expression strain</td><td>转化、恢复、涂板、挑取和菌株追踪</td><td>验证通过的质粒和宿主</td><td>表达菌株与样本元数据</td><td>未来</td></tr>
+  <tr><td>11. Expression screening</td><td>诱导条件矩阵、可溶/不溶分级和初筛</td><td>菌株、培养和诱导参数</td><td>表达量、可溶性和 QC 数据</td><td>未来</td></tr>
+  <tr><td>12. Protein purification</td><td>裂解、澄清、亲和层析、脱盐和定量</td><td>表达样本和纯化方法</td><td>蛋白批次、浓度、纯度和收率</td><td>未来</td></tr>
+  <tr><td>13. Biochemical characterization</td><td>活性、动力学、pH/温度依赖、稳定性和底物谱</td><td>纯化蛋白、底物和检测方法</td><td>酶学与理化性质数据集</td><td>未来</td></tr>
+  <tr><td>14. Iterative design</td><td>将实验数据回写模型并启动下一轮设计</td><td>表征数据、失败原因和新目标</td><td>下一轮 brief 与候选策略</td><td>未来</td></tr>
+</table>
+
+<h3>1.2 工作流中的数据边界</h3>
+<p>第 1–5 步处理的是蛋白设计对象：shortlist 的内容是氨基酸序列，不是 DNA，也不是完整质粒。第 6 步以后才把蛋白序列转换成宿主相关的 CDS，并结合真实 backbone 组装 GenBank。只有在 backbone、插入坐标和克隆规则都明确后，系统才有条件输出可在 SnapGene 中打开的完整环状质粒记录。</p>
+<p>未来湿实验节点采用统一的设备任务契约：<code>run → status → artifact → QC</code>。这样可以先运行虚拟设备，再把同一接口替换为液体工作站、培养箱、酶标仪、层析系统或测序服务。</p>
+
+<h2>第二部分：当前已有部分的工作模式</h2>
+<p>当前实现集中在第 1–5 步，目标是先把“提出想法、生成蛋白候选、自动排序、形成 shortlist”跑通。前端负责项目交互和状态展示，后端负责会话校验、候选处理和 ESM-2 调用，Available Tool Studio 负责 MCP 工具派发。</p>
+
+<h3>2.1 用户输入与项目会话</h3>
+<p>用户在 Enzyme Engineering 项目中填写或确认四类信息：</p>
+<ul>
+  <li><b>Target reaction：</b>例如 <i>Hydrolysis of PET ester bonds</i>。</li>
+  <li><b>Substrate → product：</b>描述底物、产物或转化类别。</li>
+  <li><b>Starting point：</b>已知序列、蛋白家族、UniProt accession 或 de novo 设计。</li>
+  <li><b>Optimization objective：</b>活性、选择性、热稳定性、表达量或多目标组合。</li>
+</ul>
+<p>每个 Enzyme Project 有独立 session，可改名、重置 workflow 和重新开始 demo。浏览器缓存只用于保存当前演示状态；清除或切换版本后会创建新会话，不应把旧候选误认为新一轮结果。</p>
+
+<h3>2.2 Enzyme Engineering Agent 如何工作</h3>
+<p>Agent 不是单独的序列评分器，而是当前工作流的阶段编排器。它先把用户描述整理成 design brief，再组织 scaffold 发现和候选生成。候选返回后，Agent 将候选集合交给专用评分工具，并在排序完成后更新 shortlist。每条候选应该包含完整标准氨基酸序列、设计策略、突变依据和风险说明，并标记为 <b>design hypothesis</b>。</p>
+<p>当前 PETase demo 可生成 6 条不同策略的候选，例如二硫键工程、表面电荷优化、核心堆积、loop proline 稳定化、催化环境二级壳层优化和 N/C 端稳定化。这些名称描述设计假设，不代表已经测得活性或稳定性。</p>
+
+<h3>2.3 ESM-2 的自动调用方式</h3>
+<p>前端检测到候选尚未排序时，自动向后端发送 <code>POST /enzyme-engineering/score-candidates</code>。后端会验证 workspace/session、候选结构和调用权限，然后通过 Available Tool Studio 派发 <code>mcp_esm2_sequence_scoring</code>。返回结果至少包含候选 ID、rank、ESM-2 score、status 和 rationale；前端写回候选状态并切换到 Shortlist 视图。</p>
+<p>当前规则是排序前 3 条标记为 <code>shortlisted</code>，其余标记为 <code>ranked</code>。ESM-2 分数衡量序列在模型中的上下文合理性，只能作为优先级信号，不能替代结构预测、表达实验、酶活测定或稳定性实验。</p>
+
+<h3>2.4 前端模块与各自职责</h3>
+<table>
+  <tr><th>界面模块</th><th>当前工作模式</th><th>与 shortlist 的关系</th></tr>
+  <tr><td>Enzyme Projects</td><td>创建、改名、切换和重置独立项目 session</td><td>管理入口，不直接生成序列</td></tr>
+  <tr><td>Sequence design brief</td><td>收集目标反应、底物/产物、起点和优化目标</td><td>候选生成的必要输入</td></tr>
+  <tr><td>Enzyme Engineering Agent</td><td>对话式提出设计方案、生成候选和解释证据边界</td><td>负责形成候选库</td></tr>
+  <tr><td>Candidate sequences</td><td>展示全部候选、设计策略和完整蛋白序列</td><td>显示排序前后的原始候选</td></tr>
+  <tr><td>Workflow progress</td><td>显示 brief、scaffold、candidate、ranking、shortlist 状态</td><td>用于判断下一步是否已自动触发</td></tr>
+  <tr><td>Shortlist</td><td>按 rank 展示 Top 3 候选和氨基酸序列</td><td>当前工作流终点</td></tr>
+  <tr><td>Vector backbone / GenBank output</td><td>保留未来载体输入与质粒输出位置</td><td>当前不阻塞，也不伪造完整质粒</td></tr>
+  <tr><td>Protocol blueprint</td><td>展示后续构建、表达、纯化和表征的计划节点</td><td>当前为规划信息</td></tr>
+</table>
+
+<h3>2.5 当前运行结果与限制</h3>
+<p>最近一次 PETase Stability Optimization 会话已经完成候选生成和 ESM-2 排序，Top 3 为 Candidate 5（-2.284）、Candidate 1（-2.37953）和 Candidate 3（-2.40507）；其余候选仍保留为 ranked。该结果只能说明模型排序已执行，不能说明这三条序列一定有更高 PET 水解活性。</p>
+<div class="warning"><b>当前没有执行的内容：</b>真实蛋白序列设计验证、GPU 结构生成、DNA 合成、载体组装、完整 GenBank、工程菌构建、蛋白表达、纯化、酶活和理化性质测定。Vector backbone、GenBank output 和湿实验设备目前是预留接口或虚拟节点。</div>
+
+<h3>2.6 当前 Demo 的操作顺序</h3>
+<ol>
+  <li>进入 Remote Lab，打开 Enzyme Engineering 并创建或重置项目。</li>
+  <li>填写目标反应和优化目标，确认 scaffold 来源或序列。</li>
+  <li>运行 Enzyme Engineering Agent，等待 Candidate sequences 出现。</li>
+  <li>观察 Workflow progress 是否进入 ranking；未排序候选会自动触发 ESM-2。</li>
+  <li>打开 Shortlist，展示 Top 3 的完整蛋白氨基酸序列和 rank/score。</li>
+  <li>明确说明：这一步的输出是蛋白候选优先级，不是 DNA、质粒或实验结论。</li>
+</ol>
+
+<h2>第三部分：未来改进方向</h2>
+<p>未来的目标是把当前计算闭环扩展为“可执行、可验证、可回写”的 Remote Lab。重点不是让 Agent 直接宣称实验成功，而是建立每个实验步骤的配置、设备执行、原始数据、质量控制和人工确认机制。</p>
+
+<h3>3.1 从 shortlist 到真实质粒</h3>
+<p>第一步是让用户在 Vector backbone 模块输入真实载体信息：NCBI accession、Addgene 记录、SnapGene 导出的 GenBank 或本地 backbone 文件。系统需要解析复制起点、抗性、启动子、标签、切割位点和插入区域，并要求用户确认 CDS 方向和边界。</p>
+<p>随后由 DNA design service 根据宿主做密码子优化，输出 CDS DNA 和质控报告；组装器再按照 Gibson、Golden Gate 或其他克隆规则生成预期质粒序列。只有这些信息齐全，GenBank output 才能生成可在 SnapGene 中打开的完整记录，并同时输出 feature 注释、版本和组装来源。</p>
+
+<h3>3.2 构建验证与工程菌</h3>
+<p>虚拟构建任务应包含引物设计、菌落 PCR、限制性酶切和测序比对。验证通过后，系统再创建工程菌任务，记录宿主、质粒、抗性、培养批次、板位、诱导条件和样本条码。所有任务都应支持暂停、重试、失败原因和人工放行。</p>
+
+<h3>3.3 自动化表达、纯化与表征</h3>
+<table>
+  <tr><th>未来阶段</th><th>典型设备</th><th>应保存的结果</th></tr>
+  <tr><td>表达筛选</td><td>液体工作站、培养箱、酶标仪</td><td>诱导矩阵、OD、总蛋白/可溶蛋白、阴性和阳性对照</td></tr>
+  <tr><td>蛋白纯化</td><td>离心机、层析系统、分光光度计</td><td>色谱图、馏分、浓度、纯度、收率和批次</td></tr>
+  <tr><td>酶活与动力学</td><td>酶标仪、HPLC/LC-MS</td><td>初速、底物浓度曲线、Km、kcat、产物谱</td></tr>
+  <tr><td>稳定性与理化性质</td><td>DSF、CD、热循环设备</td><td>Tm、pH/温度依赖、储存稳定性和聚集风险</td></tr>
+</table>
+<p>以 PET 水解为例，产物分析不能只看单一吸光度，应尽量区分 TPA、MHET、BHET 等产物，并保留原始色谱或质谱数据。这样后续模型才有可复核的训练信号。</p>
+
+<h3>3.4 模型、工具和设备的持续接入</h3>
+<p>在计算侧可增加结构预测、聚类去冗余、多目标排序、主动学习和不确定性估计；ProteinMPNN、RFdiffusion 等需要 GPU 的工具应以可选适配器接入，未配置 GPU 时不阻塞基础流程。所有 MCP 继续由 Available Tool Studio 统一派发，Enzyme Engineering Agent 只负责阶段编排和参数传递。</p>
+<p>在设备侧，为液体工作站、培养箱、酶标仪、层析系统和测序服务定义统一的 <code>run/status/artifact/QC</code> 接口。当前可以先使用虚拟设备模拟排队、运行、失败和完成状态；真实设备接入时替换 adapter，不改变项目和数据模型。</p>
+
+<h3>3.5 实验数据回写与下一轮设计</h3>
+<p>表征结果应回写到候选 ID、序列版本和实验批次，形成“序列—构建—表达—纯化—活性”的链路。系统可以根据成功/失败原因调整下一轮 design brief，再生成新的候选库。建议先实现数据版本、人工审核、可复现导出和沙盒模式，再逐步开放真实设备执行权限。</p>
+
+<h3>3.6 建议的开发优先级</h3>
+<ol>
+  <li>完善候选序列的来源、版本、去重和可复现导出。</li>
+  <li>增加结构/多目标排序适配器，并把 GPU 工具设为可选能力。</li>
+  <li>完成 backbone 配置、CDS 设计和真实完整质粒 GenBank 组装器。</li>
+  <li>为每个虚拟设备实现统一状态、artifact 和 QC 契约。</li>
+  <li>建立测序、表达、纯化和酶学数据的项目级回写。</li>
+  <li>最后再接入真实实验设备，并保留人工确认和紧急停止机制。</li>
+</ol>
+
+<div class="callout"><b>结论：</b>当前 Reneta 已经具备一个可演示的蛋白设计计算闭环；下一阶段应围绕真实载体输入、可验证的 DNA/质粒构建和标准化设备接口扩展，最终形成由实验数据驱动的迭代式酶工程平台。</div>
+</body>
+</html>
